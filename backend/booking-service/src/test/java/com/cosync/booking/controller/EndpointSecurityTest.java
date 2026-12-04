@@ -19,6 +19,7 @@ import org.springframework.web.servlet.mvc.method.annotation.RequestMappingHandl
 import com.cosync.booking.security.MemberOnly;
 import com.cosync.booking.security.RequirePermission;
 import com.cosync.booking.security.StaffOnly;
+import com.cosync.booking.service.AvailabilityService;
 import com.cosync.booking.service.EquipmentService;
 import com.cosync.booking.service.EquipmentTypeService;
 import com.cosync.booking.service.RateService;
@@ -45,9 +46,11 @@ class EndpointSecurityTest {
     @MockitoBean EquipmentTypeService equipmentTypeService;
     @MockitoBean ResourceService resourceService;
     @MockitoBean EquipmentService equipmentService;
+    @MockitoBean AvailabilityService availabilityService;
 
-    /** endpoint ที่ "ตั้งใจ" ไม่มี annotation สิทธิ์ พร้อมเหตุผล (ตอนนี้ยังไม่มี จะมี /internal/** ใน B-04) */
-    private static final Set<String> NO_ANNOTATION_ALLOWED = Set.of();
+    /** endpoint ที่ "ตั้งใจ" ไม่มี annotation สิทธิ์ พร้อมเหตุผล */
+    private static final Set<String> NO_ANNOTATION_ALLOWED = Set.of(
+            "/services");       // สาธารณะ (security: [] ใน spec): หน้าเลือกบริการต้องเห็นราคาก่อน login
 
     @Test
     @DisplayName("TC-SEC-01 ทุก endpoint ต้องมี @MemberOnly / @StaffOnly / @RequirePermission ยกเว้นที่อยู่ใน allowlist")
@@ -83,7 +86,8 @@ class EndpointSecurityTest {
         assertTrue(paths.containsAll(Set.of("/admin/settings", "/admin/rates", "/admin/rates/{serviceType}",
                 "/admin/zones", "/admin/equipment-types", "/admin/equipment-types/{id}/pricing",
                 "/admin/resources", "/admin/resources/{resourceId}",
-                "/admin/equipment", "/admin/equipment/{equipmentId}")),
+                "/admin/equipment", "/admin/equipment/{equipmentId}",
+                "/services", "/availability")),
                 "ไม่เห็นบาง endpoint: " + paths);
     }
 }
