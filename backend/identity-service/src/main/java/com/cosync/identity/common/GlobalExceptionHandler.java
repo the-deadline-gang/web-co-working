@@ -11,6 +11,7 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.http.converter.HttpMessageNotReadableException;
 import org.springframework.validation.FieldError;
 import org.springframework.web.bind.MethodArgumentNotValidException;
+import org.springframework.web.bind.MissingServletRequestParameterException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
@@ -86,6 +87,14 @@ public class GlobalExceptionHandler {
     }
 
 
+    /** ไม่ได้ส่ง query param ที่บังคับ เช่น ids ของ /internal/users */
+    @ExceptionHandler(MissingServletRequestParameterException.class)
+    public ResponseEntity<ErrorResponse> handleMissingParam(MissingServletRequestParameterException e) {
+        return ResponseEntity.badRequest()
+                .body(ErrorResponse.of("VALIDATION_FAILED", "กรุณาระบุ " + e.getParameterName()));
+    }
+
+
     // ---------- 5xx: server ผิด ----------
 
     /** ทุกอย่างที่ไม่ได้คาดไว้ = บั๊ก log เต็มๆ แต่ไม่บอกรายละเอียดให้ผู้ใช้ */
@@ -99,6 +108,8 @@ public class GlobalExceptionHandler {
     ResponseEntity<ErrorResponse> handleWalletUnavailable(WalletUnavailableException e) {
         return respond(HttpStatus.SERVICE_UNAVAILABLE, ErrorResponse.of("WALLET_UNAVAILABLE", e.getMessage()));
     }
+
+
 
     // ---------- helper ----------
 
