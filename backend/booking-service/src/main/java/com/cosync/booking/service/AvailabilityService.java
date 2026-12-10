@@ -64,17 +64,11 @@ public class AvailabilityService {
             throw new ApiException(HttpStatus.BAD_REQUEST, "VALIDATION_FAILED", "ต้องระบุ start และ end");
         }
     
-        Instant startAt = date.atTime(from).atZone(ThaiDateRange.TH).toInstant(); 
-        Instant endAt = date.atTime(to).atZone(ThaiDateRange.TH).toInstant();   
+        Instant startAt = BookingRules.atThai(date, from);                        // ← แทน date.atTime(from).atZone(...)
+        Instant endAt   = BookingRules.atThai(date, to);
 
-        // Day Pass ของวันนี้ซื้อได้จนถึงเวลาปิด: ถ้าปิดไปแล้ว (หรือเป็นวันที่ผ่านมาแล้ว) 
-        if (dayPass && !endAt.isAfter(now)) {                                    
-            throw new ApiException(HttpStatus.BAD_REQUEST, "DATE_IN_PAST", "วันนี้ปิดทำการแล้ว");
-        }
-        // ยังไม่ปิด  ให้ BookingRules ถือว่า "ตอนนี้" ไม่เกินเวลาเปิด 
-        Instant checkNow = (dayPass && now.isAfter(startAt)) ? startAt : now;    
-
-        SlotViolation violation = BookingRules.check(startAt, endAt, checkNow, setting.getOpenTime(), setting.getCloseTime(), setting.getBookAheadDays());
+        SlotViolation violation = BookingRules.checkSlot(dayPass, startAt, endAt, now,   // ← แทนทั้งก้อน if + checkNow + check
+                setting.getOpenTime(), setting.getCloseTime(), setting.getBookAheadDays());
         if (violation != null) {
             throw new ApiException(HttpStatus.BAD_REQUEST, violation.name(), "ไม่สามารถจองได้เนื่องจาก " + violation.name());
         }

@@ -161,4 +161,55 @@ class BookingRulesTest {
         assertThat(BookingRules.hours(th(2026, 12, 2, 8), th(2026, 12, 2, 22))).isEqualTo(14);
         assertThat(BookingRules.hours(th(2026, 12, 2, 21), th(2026, 12, 2, 22))).isEqualTo(1);
     }
+
+    // ---------------------------------------------------------------- atThai / checkSlot (ใช้ร่วมกันใน /availability และ POST /bookings)
+
+    @Test
+    @DisplayName("TC-BKR-15 atThai: 10 ธ.ค. 08:00 ไทย = 01:00 UTC")
+    void atThai() {
+        assertThat(BookingRules.atThai(java.time.LocalDate.of(2026, 12, 10), LocalTime.of(8, 0)))
+                .isEqualTo(Instant.parse("2026-12-10T01:00:00Z"));
+    }
+
+    @Test
+    @DisplayName("TC-BKR-16 checkSlot Day Pass วันนี้ ตอนนี้ 10:00 (เลยเวลาเปิด) → ผ่าน · check() เดิมจะได้ DATE_IN_PAST")
+    void checkSlot_dayPassTodayAfterOpening() {
+        Instant open = th(2026, 12, 1, 8);
+        Instant close = th(2026, 12, 1, 22);
+
+        assertThat(BookingRules.checkSlot(true, open, close, NOW, OPEN, CLOSE, AHEAD)).isNull();
+        assertThat(BookingRules.check(open, close, NOW, OPEN, CLOSE, AHEAD)).isEqualTo(SlotViolation.DATE_IN_PAST);
+    }
+
+    @Test
+    @DisplayName("TC-BKR-17 checkSlot Day Pass วันนี้ ตอนนี้ 22:30 / 22:00 พอดี / เมื่อวาน → DATE_IN_PAST")
+    void checkSlot_dayPassClosed() {
+        Instant open = th(2026, 12, 1, 8);
+        Instant close = th(2026, 12, 1, 22);
+
+        assertThat(BookingRules.checkSlot(true, open, close, th(2026, 12, 1, 22, 30), OPEN, CLOSE, AHEAD))
+                .isEqualTo(SlotViolation.DATE_IN_PAST);
+        assertThat(BookingRules.checkSlot(true, open, close, th(2026, 12, 1, 22), OPEN, CLOSE, AHEAD))
+                .isEqualTo(SlotViolation.DATE_IN_PAST);
+        assertThat(BookingRules.checkSlot(true, th(2026, 11, 30, 8), th(2026, 11, 30, 22), NOW, OPEN, CLOSE, AHEAD))
+                .isEqualTo(SlotViolation.DATE_IN_PAST);
+    }
+
+    @Test
+    @DisplayName("TC-BKR-18 checkSlot Day Pass ล่วงหน้า 31 วัน → BOOK_AHEAD_LIMIT (checkNow ไม่ทำให้ด่านอื่นหาย)")
+    void checkSlot_dayPassStillChecksAhead() {
+        assertThat(BookingRules.checkSlot(true, th(2027, 1, 1, 8), th(2027, 1, 1, 22), NOW, OPEN, CLOSE, AHEAD))
+                .isEqualTo(SlotViolation.BOOK_AHEAD_LIMIT);
+        assertThat(BookingRules.checkSlot(true, th(2026, 12, 31, 8), th(2026, 12, 31, 22), NOW, OPEN, CLOSE, AHEAD))
+                .isNull();
+    }
+
+    @Test
+    @DisplayName("TC-BKR-19 checkSlot ห้องประชุม (ไม่ใช่ Day Pass) ใช้ now ตามปกติ: วันนี้ 09:00 ตอน 10:00 → DATE_IN_PAST")
+    void checkSlot_roomUsesRealNow() {
+        assertThat(BookingRules.checkSlot(false, th(2026, 12, 1, 9), th(2026, 12, 1, 11), NOW, OPEN, CLOSE, AHEAD))
+                .isEqualTo(SlotViolation.DATE_IN_PAST);
+        assertThat(BookingRules.checkSlot(false, th(2026, 12, 2, 14), th(2026, 12, 2, 16), NOW, OPEN, CLOSE, AHEAD))
+                .isNull();
+    }
 }

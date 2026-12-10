@@ -72,4 +72,24 @@ public final class BookingRules {
     public static int hours(Instant startAt, Instant endAt) {
         return Math.toIntExact(Duration.between(startAt, endAt).toHours());
     }
+
+    /** วันที่ + เวลาบนนาฬิกาไทย → จุดเวลาจริง เช่น 2026-12-10 + 08:00 → 2026-12-10T01:00:00Z */
+    public static Instant atThai(LocalDate day, LocalTime time) {
+        return day.atTime(time).atZone(ThaiDateRange.TH).toInstant();
+    }
+
+    /**
+     * ตรวจช่วงเวลาของการจองแบบรู้จัก Day Pass ใช้ทั้ง /availability และ POST /bookings ให้ตัดสินเหมือนกันเสมอ
+     * Day Pass ของวันนี้ซื้อได้จนถึงเวลาปิด: ถ้าปิดแล้ว (หรือเป็นวันที่ผ่านมาแล้ว) → DATE_IN_PAST
+     * ถ้ายังไม่ปิด ให้ check() ถือว่า "ตอนนี้" ไม่เกินเวลาเปิด ด่านอดีตจะผ่าน ด่านอื่นตรวจตามปกติ
+     * @return null = ผ่าน
+     */
+    public static SlotViolation checkSlot(boolean dayPass, Instant startAt, Instant endAt, Instant now,
+                                        LocalTime openTime, LocalTime closeTime, int bookAheadDays) {
+        if (dayPass && !endAt.isAfter(now)) {
+            return SlotViolation.DATE_IN_PAST;
+        }
+        Instant checkNow = (dayPass && now.isAfter(startAt)) ? startAt : now;
+        return check(startAt, endAt, checkNow, openTime, closeTime, bookAheadDays);
+}
 }

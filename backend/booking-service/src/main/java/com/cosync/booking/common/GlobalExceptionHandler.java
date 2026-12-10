@@ -17,6 +17,7 @@ import org.springframework.web.bind.MissingRequestHeaderException;
 import org.springframework.web.bind.MissingServletRequestParameterException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
+import org.springframework.web.method.annotation.HandlerMethodValidationException;
 import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
 import org.springframework.web.servlet.resource.NoResourceFoundException;
 
@@ -47,6 +48,10 @@ public class GlobalExceptionHandler {
         return respond(e.getStatus(), new ErrorResponse(e.getCode(), e.getMessage(), e.getDetails()));
     }
 
+    ResponseEntity<ErrorResponse> handleBusinessRule(ApiException e, HttpStatus status) {
+        return respond(status, new ErrorResponse(e.getCode(), e.getMessage(), e.getDetails()));
+    }
+   
     /** ไม่ได้ส่ง header ที่บังคับ เช่น Idempotency-Key หรือ X-User-Id */
     @ExceptionHandler(MissingRequestHeaderException.class)
     ResponseEntity<ErrorResponse> handleMissingHeader(MissingRequestHeaderException e) {
@@ -123,7 +128,11 @@ public class GlobalExceptionHandler {
     }
 
     // ---------- 5xx: server ผิด ----------
-
+    /** identity-service ล่ม / ตอบช้า / ตอบ 5xx (IdentityClient log สาเหตุไว้แล้ว) ผู้ใช้ลองใหม่ได้ */
+    @ExceptionHandler(IdentityUnavailableException.class)
+    ResponseEntity<ErrorResponse> handleIdentityUnavailable(IdentityUnavailableException e) {
+        return respond(HttpStatus.SERVICE_UNAVAILABLE,ErrorResponse.of("IDENTITY_UNAVAILABLE", e.getMessage()));
+    }
     /** ทุกอย่างที่ไม่ได้คาดไว้ = บั๊ก log เต็มๆ แต่ไม่บอกรายละเอียดให้ผู้ใช้ */
     @ExceptionHandler(Exception.class)
     ResponseEntity<ErrorResponse> handleUnexpected(Exception e) {
@@ -131,7 +140,13 @@ public class GlobalExceptionHandler {
         return respond(HttpStatus.INTERNAL_SERVER_ERROR,
                 ErrorResponse.of("INTERNAL_ERROR", "เกิดข้อผิดพลาด กรุณาลองใหม่"));
     }
+    /** ค่าใน query / path ไม่ผ่าน @Min / @Max เช่น size=101 ของ /me/bookings */
+    @ExceptionHandler(HandlerMethodValidationException.class)
+    ResponseEntity<ErrorResponse> handleInvalidParam(HandlerMethodValidationException e) {
+        return respond(HttpStatus.BAD_REQUEST, ErrorResponse.of("VALIDATION_FAILED", "ค่าที่ส่งมาไม่ถูกต้อง"));
+    }
 
+ 
     // ---------- helper ----------
 
     private ResponseEntity<ErrorResponse> respond(HttpStatus status, ErrorResponse body) {

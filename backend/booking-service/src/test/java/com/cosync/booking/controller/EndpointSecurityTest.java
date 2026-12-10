@@ -20,6 +20,7 @@ import com.cosync.booking.security.MemberOnly;
 import com.cosync.booking.security.RequirePermission;
 import com.cosync.booking.security.StaffOnly;
 import com.cosync.booking.service.AvailabilityService;
+import com.cosync.booking.service.BookingService;
 import com.cosync.booking.service.EquipmentService;
 import com.cosync.booking.service.EquipmentTypeService;
 import com.cosync.booking.service.RateService;
@@ -47,6 +48,7 @@ class EndpointSecurityTest {
     @MockitoBean ResourceService resourceService;
     @MockitoBean EquipmentService equipmentService;
     @MockitoBean AvailabilityService availabilityService;
+    @MockitoBean BookingService bookingService;
 
     /** endpoint ที่ "ตั้งใจ" ไม่มี annotation สิทธิ์ พร้อมเหตุผล */
     private static final Set<String> NO_ANNOTATION_ALLOWED = Set.of(
@@ -87,7 +89,8 @@ class EndpointSecurityTest {
                 "/admin/zones", "/admin/equipment-types", "/admin/equipment-types/{id}/pricing",
                 "/admin/resources", "/admin/resources/{resourceId}",
                 "/admin/equipment", "/admin/equipment/{equipmentId}",
-                "/services", "/availability")),
+                "/services", "/availability",
+                "/bookings", "/bookings/{bookingId}", "/me/bookings")),
                 "ไม่เห็นบาง endpoint: " + paths);
     }
 }

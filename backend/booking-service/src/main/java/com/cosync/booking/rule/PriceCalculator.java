@@ -12,9 +12,9 @@ public final class PriceCalculator {
      * เอาไว้คำนวณราคาที่คิดด้วย ( rate * units ) / discountPct
      * โดยที่จะเช็คว่า unit น้อยกว่า 1 ไหม
      * rate กับ discountPct ห้ามเป็น null
-     * @param rate
-     * @param units
-     * @param discountPct
+     * @param rate  ราคา
+     * @param units จำนวนหน่วย 
+     * @param discountPct เปอร์เซ็นต์ส่วนลด
      * @return
      */
     public static BigDecimal calculate(BigDecimal rate, int units, BigDecimal discountPct) { 

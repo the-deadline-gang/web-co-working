@@ -84,6 +84,17 @@ public class Booking {
 
     protected Booking(){}
 
+    /**
+     * ทำการจองโดยที่จะมีการเช็คก่อนว่า endAt ต้องอยู่หลัง startAt และ price ต้องไม่ติดลบ
+     * @param userId id ของผู้จอง
+     * @param resource resource ที่จะจอง
+     * @param startAt เวลาเริ่มต้นของการจอง
+     * @param endAt  เวลาเริ่มต้นของการจอง
+     * @param price ราคาของการจอง
+     * @param now เวลาปัจจุบัน
+     * @param holdMinutes จำนวนเวลาที่จะ hold
+     * @return Booking ที่ถูกสร้างขึ้น
+     */
     public static Booking hold(Long userId, Resource resource, Instant startAt, Instant endAt,
         BigDecimal price, Instant now, int holdMinutes){
             if (!endAt.isAfter(startAt)) {
