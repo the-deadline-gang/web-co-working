@@ -10,6 +10,7 @@ import com.cosync.booking.entity.BookingParticipant;
 import com.cosync.booking.entity.BookingParticipantId;
 
 public interface BookingParticipantRepository  extends  JpaRepository<BookingParticipant, BookingParticipantId>{
-    List<BookingParticipant> findByBooking(Booking booking);
-    List<BookingParticipant> findByBookingIn(Collection<Booking> bookings);
+    List<BookingParticipant> findByBooking(Booking booking);  //เอาไว้หาหลายคน
+    List<BookingParticipant> findByBookingIn(Collection<Booking> bookings); 
+    long countByBookingAndLeftAtIsNull(Booking booking); //เอาไว้หาคนเดียว
 }

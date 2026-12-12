@@ -7,6 +7,7 @@ import java.time.LocalDate;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 import java.util.stream.Collectors;
 
@@ -27,9 +28,11 @@ import com.cosync.booking.dto.booking.CreateBookingRequest;
 import com.cosync.booking.dto.user.UserSummary;
 import com.cosync.booking.entity.Booking;
 import com.cosync.booking.entity.BookingParticipant;
+import com.cosync.booking.entity.BookingParticipantId;
 import com.cosync.booking.entity.BookingSetting;
 import com.cosync.booking.entity.Resource;
 import com.cosync.booking.entity.ServiceRate;
+import com.cosync.booking.entity.enumtype.BookingStatus;
 import com.cosync.booking.entity.enumtype.ServiceType;
 import com.cosync.booking.repository.BookingParticipantRepository;
 import com.cosync.booking.repository.BookingRepository;
@@ -50,6 +53,8 @@ public class BookingService {
     private final Clock clock ;
     private final BookingParticipantRepository participantRepository;
     private final IdentityClient identityClient;
+    private static final Set<ServiceType> ROOM_TYPES = Set.of(ServiceType.MEETING, ServiceType.STUDIO, ServiceType.GAME);
+
 
     public BookingService(ResourceRepository resourceRepository,BookingSettingRepository bookingSettingRepository,
                           ServiceRateRepository serviceRateRepository, Clock clock, BookingRepository bookingRepository,
@@ -181,7 +186,138 @@ public class BookingService {
 
         return BookingPage.of(result, items);
     }
-            
+
+    /**
+     * เจ้าของเชิญเพื่อนเข้าการจองห้อง (BR-18)
+     * @param ownerId id ของคนเรียก (ต้องเป็นเจ้าของ)
+     * @param bookingId การจองที่ต้องการเชิญเข้า
+     * @param email อีเมลของคนที่ถูกเชิญ (ต้องมีบัญชีแล้ว)
+     * @return ข้อมูลผู้ร่วมที่เพิ่งถูกเพิ่ม
+     */
+    @Transactional
+    public BookingResponse.ParticipantInfo invite(Long ownerId, Long bookingId, String email) {
+        Instant now = clock.instant();
+
+        Booking booking = loadOwnedBookingForUpdate(ownerId, bookingId);   // 404 / 403
+        requireRoom(booking);                                              // 409 PARTICIPANTS_NOT_ALLOWED
+        requirePaidAndActive(booking);                                     // 409 BOOKING_NOT_PAID / INVALID_STATE
+        requireNotStarted(booking, now);                                   // 409 BOOKING_STARTED
+
+        UserSummary invitee = identityClient.findByEmail(email);           // 404 USER_NOT_FOUND
+        if (invitee.userId().equals(ownerId)) {
+            throw new ApiException(HttpStatus.CONFLICT, "CANNOT_INVITE_SELF", "ไม่สามารถเชิญอีเมลของตัวเองได้");
+        }
+
+        Optional<BookingParticipant> existing =
+                participantRepository.findById(new BookingParticipantId(bookingId, invitee.userId()));
+        if (existing.isPresent() && existing.get().isActive()) {
+            throw new ApiException(HttpStatus.CONFLICT, "ALREADY_PARTICIPANT", "เป็นผู้ร่วมใช้ของการจองนี้อยู่แล้ว");
+        }
+
+        // เจ้าของนับเป็น 1 คน จึงเชิญได้ไม่เกิน ความจุ - 1
+        long activeCount = participantRepository.countByBookingAndLeftAtIsNull(booking);
+        if (activeCount >= booking.getResource().getCapacity() - 1) {
+            throw new ApiException(HttpStatus.CONFLICT, "CAPACITY_FULL", "ห้องนี้เต็มแล้ว ไม่สามารถเชิญเพิ่มได้");
+        }
+
+        BookingParticipant participant;
+        if (existing.isPresent()) {
+            participant = existing.get();
+            participant.rejoin(now);                  // เคยออกไปแล้ว เชิญกลับ (ล้าง leftAt)
+        } else {
+            participant = participantRepository.save(new BookingParticipant(booking, invitee.userId(), now));
+        }
+
+        return new BookingResponse.ParticipantInfo(invitee, participant.getInvitedAt(), false);
+    }
+
+    /**
+     * เจ้าของลบผู้ร่วมใช้ออกจากการจอง (ทำได้ก่อนเวลาเริ่มเท่านั้น)
+     * ไม่ลบแถวจริง แค่ตั้ง leftAt เพื่อให้รู้ว่าใครเคยอยู่ และเชิญกลับได้ภายหลัง
+     * @param ownerId id ของคนเรียก (ต้องเป็นเจ้าของ)
+     * @param bookingId การจองที่ต้องการลบผู้ร่วมออก
+     * @param userId id ของคนที่จะถูกลบ (ไม่ใช่คนเรียก)
+     */
+    @Transactional
+    public void removeParticipant(Long ownerId, Long bookingId, Long userId) {
+        Instant now = clock.instant();
+
+        Booking booking = loadOwnedBookingForUpdate(ownerId, bookingId);   // 404 / 403
+        requireNotStarted(booking, now);                                   // 409 BOOKING_STARTED
+
+        BookingParticipant participant = findActiveParticipant(bookingId, userId)
+                .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "PARTICIPANT_NOT_FOUND",
+                        "ไม่พบผู้ร่วมใช้คนนี้ในการจองนี้"));
+
+        participant.leave(now);
+    }
+
+    /**
+     * ผู้ร่วมใช้ขอออกจากการจองเอง ทำได้ทุกเวลา (ไม่เพิ่มสิทธิ์ให้ใคร จึงไม่ต้องเช็คเวลาเริ่ม)
+     * เจ้าของกดจะได้ 404 เพราะเจ้าของไม่มีแถวใน booking_participant
+     * @param userId id ของคนที่ขอออก
+     * @param bookingId การจองที่ต้องการออก
+     */
+    @Transactional
+    public void leave(Long userId, Long bookingId) {
+        BookingParticipant participant = findActiveParticipant(bookingId, userId)
+                .orElseThrow(BookingService::bookingNotFound);      // คนนอก / เจ้าของ / ออกไปแล้ว  404 เหมือนไม่มีใบจอง
+
+        participant.leave(clock.instant());
+    }
+
+    /** หาแถวผู้ร่วมที่ "ยังอยู่" (leftAt เป็น null) ถ้าไม่มีแถวหรือออกไปแล้วจะได้ Optional ว่าง */
+    private Optional<BookingParticipant> findActiveParticipant(Long bookingId, Long userId) {
+        return participantRepository.findById(new BookingParticipantId(bookingId, userId))
+                .filter(BookingParticipant::isActive);
+    }
+
+    // ---------------------------------------------------------------- helper ของ invite
+
+    /** ล็อกใบจอง แล้วเช็คว่าคนเรียกเป็นเจ้าของ: คนนอก = 404, ผู้ร่วม = 403 */
+    private Booking loadOwnedBookingForUpdate(Long userId, Long bookingId) {
+        Booking booking = bookingRepository.findByIdForUpdate(bookingId)
+                .orElseThrow(BookingService::bookingNotFound);
+
+        if (booking.getUserId().equals(userId)) {
+            return booking;
+        }
+        boolean isParticipant = participantRepository
+                .findById(new BookingParticipantId(bookingId, userId))
+                .filter(BookingParticipant::isActive)
+                .isPresent();
+        if (isParticipant) {
+            throw new ApiException(HttpStatus.FORBIDDEN, "NOT_BOOKING_OWNER", "เฉพาะเจ้าของการจองเท่านั้นที่ทำรายการนี้ได้");
+        }
+        throw bookingNotFound();
+    }
+
+    private static void requireRoom(Booking booking) {
+        if (!ROOM_TYPES.contains(booking.getServiceType())) {
+            throw new ApiException(HttpStatus.CONFLICT, "PARTICIPANTS_NOT_ALLOWED", "การจองประเภทนี้เชิญผู้ร่วมใช้ไม่ได้");
+        }
+    }
+
+    private static void requirePaidAndActive(Booking booking) {
+        BookingStatus status = booking.getStatus();
+        if (status == BookingStatus.PENDING_PAYMENT) {
+            throw new ApiException(HttpStatus.CONFLICT, "BOOKING_NOT_PAID", "กรุณาชำระเงินให้เสร็จก่อนเชิญผู้ร่วมใช้");
+        }
+        // CHECKED_IN ปล่อยผ่านตรงนี้ เพราะจะไปติด BOOKING_STARTED ในขั้นถัดไปอยู่แล้ว
+        if (status != BookingStatus.CONFIRMED && status != BookingStatus.CHECKED_IN) {
+            throw new ApiException(HttpStatus.CONFLICT, "INVALID_STATE", "การจองนี้ไม่สามารถเชิญผู้ร่วมใช้ได้");
+        }
+    }
+
+    /** ถึงเวลาเริ่มพอดีถือว่าเริ่มแล้ว ([startAt, endAt) รวมเวลาเริ่ม) */
+    private static void requireNotStarted(Booking booking, Instant now) {
+        if (!now.isBefore(booking.getStartAt())) {
+            throw new ApiException(HttpStatus.CONFLICT, "BOOKING_STARTED", "การจองเริ่มแล้ว ไม่สามารถเชิญผู้ร่วมใช้ได้");
+        }
+    }
+
+
+                
     // ---------- helper ----------
     
     /**

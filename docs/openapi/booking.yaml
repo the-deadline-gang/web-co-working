@@ -259,7 +259,10 @@ paths:
         '409':
           description: |
             code = CAPACITY_FULL (เกินความจุ − 1), ALREADY_PARTICIPANT,
-            PARTICIPANTS_NOT_ALLOWED (ไม่ใช่การจองห้อง), BOOKING_STARTED
+            PARTICIPANTS_NOT_ALLOWED (ไม่ใช่การจองห้อง), BOOKING_STARTED,
+            BOOKING_NOT_PAID (ยังชำระเงินไม่เสร็จ เชิญได้หลังชำระแล้วเท่านั้น),
+            INVALID_STATE (การจองจบไปแล้ว เช่น หมดเวลาล็อกหรือถูกยกเลิก),
+            CANNOT_INVITE_SELF (เชิญอีเมลของตัวเอง)
           content:
             application/json:
               schema: { $ref: '#/components/schemas/Error' }
@@ -281,6 +284,13 @@ paths:
         '204': { description: ลบแล้ว }
         '403':
           description: code = NOT_BOOKING_OWNER
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '404':
+          description: |
+            code = BOOKING_NOT_FOUND (ไม่ใช่ของคุณ หรือไม่มีใบจองนี้) หรือ
+            PARTICIPANT_NOT_FOUND (ไม่มีผู้ร่วมใช้คนนี้ในการจอง หรือออกไปแล้ว)
           content:
             application/json:
               schema: { $ref: '#/components/schemas/Error' }

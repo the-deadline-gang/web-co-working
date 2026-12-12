@@ -10,12 +10,15 @@ import java.util.stream.Collectors;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.http.HttpStatus;
 import org.springframework.http.client.SimpleClientHttpRequestFactory;
 import org.springframework.stereotype.Component;
+import org.springframework.web.client.HttpClientErrorException;
 import org.springframework.web.client.RestClient;
 import org.springframework.web.client.RestClientException;
 
 import com.cosync.booking.dto.user.UserSummary;
+import com.cosync.booking.common.ApiException;
 import com.cosync.booking.common.IdentityUnavailableException;
 
 @Component
@@ -59,7 +62,28 @@ public class IdentityClient {
             log.error("ดึงข้อมูลผู้ใช้ {} จาก identity ไม่สำเร็จ", distinctIds, e);
             throw new IdentityUnavailableException();
         }
-       
+   }
+
+   public UserSummary findByEmail(String email){
+        
+        try {
+            UserSummary result = identity.get().uri(b -> b.path("/internal/users/by-email")
+                          .queryParam("email", email)
+                          .build())
+                          .retrieve().body(UserSummary.class);
+
+            if (result == null) {                           
+                throw new IdentityUnavailableException();
+            }
+            return result;
+        
+        } catch (HttpClientErrorException.NotFound e) {
+            throw new ApiException(HttpStatus.NOT_FOUND, "USER_NOT_FOUND", "ไม่พบผู้ใช้");
+        } catch (RestClientException e) {
+            log.error("ดึงข้อมูลผู้ใช้ {} จาก identity ไม่สำเร็จ", email, e);
+            throw new IdentityUnavailableException();
+        }
+
    }
 
 }

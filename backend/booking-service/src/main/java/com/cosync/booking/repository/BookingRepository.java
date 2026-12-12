@@ -1,15 +1,21 @@
 package com.cosync.booking.repository;
 
 import java.time.Instant;
+import java.util.Optional;
 
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Query;
+import org.springframework.data.jpa.repository.QueryHints;
 import org.springframework.data.repository.query.Param;
 
 import com.cosync.booking.entity.Booking;
 import com.cosync.booking.entity.Resource;
+
+import jakarta.persistence.LockModeType;
+import jakarta.persistence.QueryHint;
 
 /**
  * "ยังยึดที่" (active) ใช้เงื่อนไขเดียวกันทุก query:
@@ -93,4 +99,12 @@ public interface BookingRepository extends JpaRepository<Booking, Long> {
     Page<Booking> findPast(@Param("userId") Long userId,
                            @Param("now") Instant now,
                            Pageable pageable);
+
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @QueryHints({
+        // รอคิวล็อกสูงสุด 3 วินาที (3000 ms) ถ้าเกินจะโยน LockTimeoutException
+        @QueryHint(name = "jakarta.persistence.lock.timeout", value = "3000") 
+    })
+    @Query("SELECT b FROM Booking b WHERE b.id = :id")
+    Optional<Booking> findByIdForUpdate(@Param("id") Long id);
 }

@@ -90,7 +90,9 @@ class EndpointSecurityTest {
                 "/admin/resources", "/admin/resources/{resourceId}",
                 "/admin/equipment", "/admin/equipment/{equipmentId}",
                 "/services", "/availability",
-                "/bookings", "/bookings/{bookingId}", "/me/bookings")),
+                "/bookings", "/bookings/{bookingId}", "/me/bookings",
+                "/bookings/{bookingId}/participants", "/bookings/{bookingId}/participants/{userId}",
+                "/bookings/{bookingId}/leave")),
                 "ไม่เห็นบาง endpoint: " + paths);
     }
 }
