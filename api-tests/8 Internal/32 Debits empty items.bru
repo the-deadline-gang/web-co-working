@@ -1,0 +1,28 @@
+meta {
+  name: 32 Debits empty items
+  type: http
+  seq: 32
+}
+
+post {
+  url: {{walletUrl}}/internal/wallets/{{batchUserId}}/debits
+  body: json
+  auth: none
+}
+
+headers {
+  X-Internal-Token: {{process.env.INTERNAL_API_TOKEN}}
+  Content-Type: application/json
+  Idempotency-Key: {{badBatchKey}}
+}
+
+body:json {
+  {
+    "items": []
+  }
+}
+
+assert {
+  res.status: eq 400
+  res.body.code: eq VALIDATION_FAILED
+}

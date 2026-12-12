@@ -1,0 +1,20 @@
+meta {
+  name: 23 Get balance unknown user
+  type: http
+  seq: 23
+}
+
+get {
+  url: {{walletUrl}}/internal/wallets/2147483000
+  body: none
+  auth: none
+}
+
+headers {
+  X-Internal-Token: {{process.env.INTERNAL_API_TOKEN}}
+}
+
+assert {
+  res.status: eq 404
+  res.body.code: eq WALLET_NOT_FOUND
+}

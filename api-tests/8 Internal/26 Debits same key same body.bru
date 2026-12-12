@@ -1,0 +1,49 @@
+meta {
+  name: 26 Debits same key same body
+  type: http
+  seq: 26
+}
+
+post {
+  url: {{walletUrl}}/internal/wallets/{{batchUserId}}/debits
+  body: json
+  auth: none
+}
+
+headers {
+  X-Internal-Token: {{process.env.INTERNAL_API_TOKEN}}
+  Content-Type: application/json
+  Idempotency-Key: {{batchKey}}
+}
+
+body:json {
+  {
+    "items": [
+      {
+        "amount": 20,
+        "type": "LOAN_FEE",
+        "refType": "LOAN",
+        "refId": 5,
+        "note": "ค่ายืม"
+      },
+      {
+        "amount": 300,
+        "type": "DEPOSIT_HOLD",
+        "refType": "LOAN",
+        "refId": 5,
+        "note": "มัดจำ"
+      }
+    ]
+  }
+}
+
+assert {
+  res.status: eq 200
+  res.body.length: eq 2
+  res.body[0].txnId: eq {{batchTxn0}}
+  res.body[1].txnId: eq {{batchTxn1}}
+}
+
+docs {
+  ส่งซ้ำต้องได้รายการเดิมทั้งชุด (txnId เดิม) ไม่ตัดซ้ำ
+}

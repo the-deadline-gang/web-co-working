@@ -1,0 +1,33 @@
+meta {
+  name: 35 Debits missing Idempotency-Key
+  type: http
+  seq: 35
+}
+
+post {
+  url: {{walletUrl}}/internal/wallets/{{batchUserId}}/debits
+  body: json
+  auth: none
+}
+
+headers {
+  X-Internal-Token: {{process.env.INTERNAL_API_TOKEN}}
+  Content-Type: application/json
+}
+
+body:json {
+  {
+    "items": [
+      {
+        "amount": 20,
+        "type": "LOAN_FEE",
+        "refType": "LOAN",
+        "refId": 5
+      }
+    ]
+  }
+}
+
+assert {
+  res.status: eq 400
+}

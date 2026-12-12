@@ -23,7 +23,7 @@
 | 5 Topup | W-06 config, W-07 สร้าง/ดู topup | ✅ | - |
 | 6 Webhook | W-08 ลายเซ็น, กันซ้ำ, เติมเงิน (`/webhooks/payment`) | ✅ | - |
 | 7 Wallet admin | W-06 ค่าตั้ง + สิทธิ์ setting.manage | ✅ | - |
-| 8 Internal | W-03 สร้าง wallet, W-05 debit/credit, ตัดพร้อมกัน | ✅ | - |
+| 8 Internal | W-03 สร้าง wallet, W-05 debit/credit, ตัดพร้อมกัน, B-04b GET ยอด + debits (ตัดหลายรายการ) | ✅ | - |
 | 9 Omise (manual) | จ่ายผ่าน Omise test mode จริง → polling → PAID | ❌ กดทีละ request | กด Mark as Successful ใน Omise Dashboard ก่อน 05 |
 | 10 Reports (W-10) | รายงานรายได้ + รายการเติมเงิน: Finance เห็น, Admin/สมาชิก 403, ไม่ login 401 | ✅ | - |
 

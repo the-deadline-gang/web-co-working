@@ -287,6 +287,23 @@ paths:
         '400': { $ref: '#/components/responses/ValidationError' }
         '401': { $ref: '#/components/responses/InvalidInternalToken' }
 
+  /internal/wallets/{userId}:
+    get:
+      tags: [internal]
+      summary: ดูยอดคงเหลือของสมาชิก (booking-service เรียกตอน Counter ค้นหาสมาชิก)
+      security: []
+      parameters:
+        - $ref: '#/components/parameters/InternalToken'
+        - $ref: '#/components/parameters/UserId'
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Wallet' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '401': { $ref: '#/components/responses/InvalidInternalToken' }
+
   /internal/wallets/{userId}/debit:
     post:
       tags: [internal]
@@ -320,6 +337,68 @@ paths:
                 code: INSUFFICIENT_BALANCE
                 message: ยอด Wallet ไม่พอ
                 details: { balance: '150.00', shortfall: '90.00' }
+        '409': { $ref: '#/components/responses/IdempotencyConflict' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '401': { $ref: '#/components/responses/InvalidInternalToken' }
+
+  /internal/wallets/{userId}/debits:
+    post:
+      tags: [internal]
+      summary: ตัดเงินหลายรายการในทรานแซกชันเดียว (booking-service เรียกตอนยืมอุปกรณ์ ตัด LOAN_FEE กับ DEPOSIT_HOLD พร้อมกัน)
+      description: |
+        ล็อก wallet ครั้งเดียว ตรวจ **ยอดรวมทุกรายการ** แล้วตัดทั้งชุดหรือไม่ตัดเลย (ยอดไม่พอ = 422 ไม่มีรายการไหนถูกตัด)
+        details.shortfall คือยอดที่ขาดจากยอดรวม ไม่ใช่ทีละรายการ
+
+        `Idempotency-Key` ใช้ key เดียวต่อทั้งชุด ระบบเก็บแต่ละแถวใน ledger เป็น `{key}#0`, `{key}#1`, ... ตามลำดับที่ส่งมา
+        ส่ง key เดิมซ้ำด้วย body เดิม (ทุกรายการและลำดับตรงกัน) จะได้รายการเดิมทั้งชุดโดยไม่ตัดซ้ำ
+        ถ้า key เดิมแต่ body ต่าง (จำนวนเงิน จำนวนรายการ หรือลำดับ) ได้ 409 IDEMPOTENCY_CONFLICT
+
+        ทุกรายการต้องเป็นเงินออก (BOOKING, LOAN_FEE, DEPOSIT_HOLD) ถ้ามีเงินเข้าปนมาจะ 400 ทั้งชุด
+      security: []
+      parameters:
+        - $ref: '#/components/parameters/InternalToken'
+        - $ref: '#/components/parameters/UserId'
+        - name: Idempotency-Key
+          in: header
+          required: true
+          description: ยาว 1–98 ตัวอักษร (เผื่อที่ให้ `#0`–`#9` ต่อท้าย)
+          schema: { type: string, minLength: 1, maxLength: 98 }
+          example: loan-5-out
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [items]
+              properties:
+                items:
+                  type: array
+                  minItems: 1
+                  maxItems: 10
+                  items: { $ref: '#/components/schemas/MoneyMoveRequest' }
+            example:
+              items:
+                - { amount: 20, type: LOAN_FEE, refType: LOAN, refId: 5, note: ค่ายืม }
+                - { amount: 300, type: DEPOSIT_HOLD, refType: LOAN, refId: 5, note: มัดจำ }
+      responses:
+        '200':
+          description: ตัดแล้ว (หรือเคยตัดด้วย key นี้แล้ว) คืนรายการ ledger เรียงตามที่ส่งมา
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: '#/components/schemas/Transaction' }
+        '400': { $ref: '#/components/responses/ValidationError' }
+        '422':
+          description: ยอดรวมไม่พอ (code = INSUFFICIENT_BALANCE) ไม่มีรายการไหนถูกตัด details.shortfall = ยอดรวมที่ขาด
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+              example:
+                code: INSUFFICIENT_BALANCE
+                message: ยอด Wallet ไม่พอ
+                details: { balance: '100.00', shortfall: '220.00' }
         '409': { $ref: '#/components/responses/IdempotencyConflict' }
         '404': { $ref: '#/components/responses/NotFound' }
         '401': { $ref: '#/components/responses/InvalidInternalToken' }

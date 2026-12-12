@@ -1,5 +1,8 @@
 package com.cosync.wallet.service;
 
+import java.math.BigDecimal;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 
@@ -16,6 +19,7 @@ import com.cosync.wallet.dto.PageResponse;
 import com.cosync.wallet.dto.setting.WalletSettingRequest;
 import com.cosync.wallet.dto.setting.WalletSettingsResponse;
 import com.cosync.wallet.dto.transaction.TransactionResponse;
+import com.cosync.wallet.dto.wallet.MoneyMoveBatchRequest;
 import com.cosync.wallet.dto.wallet.MoneyMoveRequest;
 import com.cosync.wallet.dto.wallet.WalletResponse;
 import com.cosync.wallet.entity.RefType;
@@ -148,6 +152,96 @@ public class WalletService {
     @Transactional
     public TransactionResponse credit(Long userId, String key, MoneyMoveRequest req) {
         return move(userId, key, req, true);
+    }
+
+
+    /**
+     * ตัดเงินหลายรายการในทรานแซกชันเดียว ทั้งชุดสำเร็จ หรือไม่มีอะไรถูกบันทึกเลย (ใช้ตอนยืมอุปกรณ์)
+     * แต่ละแถวใน ledger ได้ key เป็น "{key}#0", "{key}#1", ... เพราะคอลัมน์ key ห้ามซ้ำ
+     */
+    @Transactional
+    public List<TransactionResponse> debitAll(Long userId, String key, MoneyMoveBatchRequest req) {
+        if (key.isBlank() || key.length() > 98) {          // เผื่อที่ให้ "#0"–"#9" ต่อท้าย (คอลัมน์กว้าง 100)
+            throw new ApiException(HttpStatus.BAD_REQUEST, "VALIDATION_FAILED",
+                    "Idempotency-Key ต้องยาว 1–98 ตัวอักษร");
+        }
+        List<MoneyMoveRequest> items = req.items();
+        for (MoneyMoveRequest item : items) {
+            requireDebitable(item);
+        }
+
+        Wallet wallet = walletRepository.findByUserIdForUpdate(userId)
+                .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "WALLET_NOT_FOUND", "ไม่พบกระเป๋าเงิน"));
+
+        // เคยทำชุดนี้แล้วจะให้คืนของเดิม ไม่ตัดซ้ำ
+        if (walletTransactionRepository.findByIdempotencyKey(key + "#0").isPresent()) {
+            return previousResult(userId, key, items);
+        }
+
+        // เช็กยอด "รวม" ก่อนตัดอะไรทั้งนั้น
+        BigDecimal total = BigDecimal.ZERO;
+        for (MoneyMoveRequest item : items) {
+            total = total.add(item.amount());
+        }
+        if (!wallet.hasEnough(total)) {
+            throw new ApiException(HttpStatus.UNPROCESSABLE_CONTENT, "INSUFFICIENT_BALANCE", "ยอด Wallet ไม่พอ",
+                    Map.of("balance", wallet.getBalance().toPlainString(),
+                        "shortfall", wallet.shortfallFor(total).toPlainString()));
+        }
+
+        List<TransactionResponse> result = new ArrayList<>();
+        for (int i = 0; i < items.size(); i++) {
+            MoneyMoveRequest item = items.get(i);
+            WalletTransaction txn = wallet.debit(item.type(), item.amount(), item.refType(), item.refId(), item.note());
+            txn.withIdempotency(key + "#" + i, item.requestHash(userId, "debit"));
+            result.add(TransactionResponse.from(walletTransactionRepository.save(txn)));
+        }
+        return result;
+    }
+
+   /**
+     * เอาไว้เช็กว่าคำขอซ้ำหรือเปล่า
+     * @param userId id ของ user
+     * @param key Idempotency-Key ไว้เช็กว่าเคยทำรายการนี้แล้วหรือยัง จะได้ไม่ทำซ้ำ
+     * @param items รายการคำขอในการเปลี่ยนแปลงเงิน
+     * @return ส่งกลับไปเป็น TransactionResponse
+     */
+    private List<TransactionResponse> previousResult(Long userId, String key, List<MoneyMoveRequest> items) {
+        List<TransactionResponse> result = new ArrayList<>();
+        for (int i = 0; i < items.size(); i++) {
+            Optional<WalletTransaction> row = walletTransactionRepository.findByIdempotencyKey(key + "#" + i);
+            String hash = items.get(i).requestHash(userId, "debit");
+            if (row.isEmpty() || !row.get().matchesRequest(hash)) {
+                throw idempotencyConflict();
+            }
+            result.add(TransactionResponse.from(row.get()));
+        }
+        if (walletTransactionRepository.findByIdempotencyKey(key + "#" + items.size()).isPresent()) {
+            throw idempotencyConflict();
+        }
+        return result;
+    }
+
+    /** 
+     * เอาไว้เช็กว่า type ของรายการนั้นเป็น debit หรือเปล่า
+     * @param item รายการคำขอในการเปลี่ยนแปลงเงิน
+     */
+    private static void requireDebitable(MoneyMoveRequest item) {
+        if (item.type().isCredit()) {
+            throw new ApiException(HttpStatus.BAD_REQUEST, "VALIDATION_FAILED",
+                    "type " + item.type() + " ใช้กับ debit ไม่ได้");
+        }
+        if (item.refType() == RefType.TOPUP) {
+            throw new ApiException(HttpStatus.BAD_REQUEST, "VALIDATION_FAILED", "refType ต้องเป็น BOOKING หรือ LOAN");
+        }
+    }
+
+    private static ApiException idempotencyConflict() {
+        return new ApiException(HttpStatus.CONFLICT, "IDEMPOTENCY_CONFLICT", "Idempotency-Key นี้ถูกใช้กับคำขออื่นแล้ว");
+    }
+
+    public TransactionResponse credit(){
+        return null;
     }
 
     /**

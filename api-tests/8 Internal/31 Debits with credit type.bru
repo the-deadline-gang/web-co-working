@@ -1,0 +1,49 @@
+meta {
+  name: 31 Debits with credit type
+  type: http
+  seq: 31
+}
+
+post {
+  url: {{walletUrl}}/internal/wallets/{{batchUserId}}/debits
+  body: json
+  auth: none
+}
+
+headers {
+  X-Internal-Token: {{process.env.INTERNAL_API_TOKEN}}
+  Content-Type: application/json
+  Idempotency-Key: {{badBatchKey}}
+}
+
+body:json {
+  {
+    "items": [
+      {
+        "amount": 20,
+        "type": "LOAN_FEE",
+        "refType": "LOAN",
+        "refId": 5
+      },
+      {
+        "amount": 50,
+        "type": "REFUND",
+        "refType": "LOAN",
+        "refId": 5
+      }
+    ]
+  }
+}
+
+assert {
+  res.status: eq 400
+  res.body.code: eq VALIDATION_FAILED
+}
+
+script:pre-request {
+  bru.setVar("badBatchKey", `loan-bad-${Date.now()}`);
+}
+
+docs {
+  มีรายการเงินเข้าปนมา ต้องปฏิเสธทั้งชุด รายการแรกที่ถูกต้องก็ไม่ถูกตัด
+}

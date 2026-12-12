@@ -94,6 +94,10 @@ class EndpointSecurityTest {
             case "POST /internal/wallets/{id}/credit" -> post("/internal/wallets/4/credit").header("Idempotency-Key", "k")
                     .contentType(MediaType.APPLICATION_JSON)
                     .content("{\"amount\": 120, \"type\": \"REFUND\", \"refType\": \"BOOKING\", \"refId\": 192}");
+            case "GET /internal/wallets/{id}" -> get("/internal/wallets/4");
+            case "POST /internal/wallets/{id}/debits" -> post("/internal/wallets/4/debits").header("Idempotency-Key", "k")
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .content("{\"items\": [{\"amount\": 20, \"type\": \"LOAN_FEE\", \"refType\": \"LOAN\", \"refId\": 5}]}");
             default -> throw new IllegalArgumentException("ไม่รู้จัก endpoint: " + endpoint);
         };
         return r.header("X-User-Id", "4");
@@ -174,7 +178,8 @@ class EndpointSecurityTest {
     // ------------------------------------------------------------------ /internal/**
 
     @ParameterizedTest(name = "{0}")
-    @ValueSource(strings = {"POST /internal/wallets", "POST /internal/wallets/{id}/debit", "POST /internal/wallets/{id}/credit"})
+    @ValueSource(strings = {"POST /internal/wallets", "POST /internal/wallets/{id}/debit", "POST /internal/wallets/{id}/credit",
+            "GET /internal/wallets/{id}", "POST /internal/wallets/{id}/debits"})
     @DisplayName("TC-SEC-07 /internal: ไม่มี token / token ผิด / header สมาชิกหรือพนักงานไม่ช่วย → 401")
     void internal_rejectsWithoutToken(String endpoint) throws Exception {
         for (MockHttpServletRequestBuilder r : List.of(
@@ -190,7 +195,8 @@ class EndpointSecurityTest {
     }
 
     @ParameterizedTest(name = "{0}")
-    @ValueSource(strings = {"POST /internal/wallets", "POST /internal/wallets/{id}/debit", "POST /internal/wallets/{id}/credit"})
+    @ValueSource(strings = {"POST /internal/wallets", "POST /internal/wallets/{id}/debit", "POST /internal/wallets/{id}/credit",
+            "GET /internal/wallets/{id}", "POST /internal/wallets/{id}/debits"})
     @DisplayName("TC-SEC-08 /internal: token ถูก → ผ่าน (ไม่ต้องมี X-User-Type)")
     void internal_allowsToken(String endpoint) throws Exception {
         expectAllowed(request(endpoint).header("X-Internal-Token", TOKEN));
@@ -211,7 +217,9 @@ class EndpointSecurityTest {
             "/topups/config",                       // สาธารณะ: หน้าเติมเงินต้องเห็นก่อน login
             "/webhooks/payment",                    // gateway ภายนอกเรียก กันด้วยลายเซ็น HMAC
             "/internal/wallets",                    // service ภายในเรียก กันด้วย X-Internal-Token (WebConfig)
+            "/internal/wallets/{userId}",           // GET ยอดคงเหลือ (B-04b)
             "/internal/wallets/{userId}/debit",
+            "/internal/wallets/{userId}/debits",    // ตัดหลายรายการ (B-04b)
             "/internal/wallets/{userId}/credit");
 
     @Test

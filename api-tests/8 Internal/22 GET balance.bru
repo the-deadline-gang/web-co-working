@@ -1,0 +1,26 @@
+meta {
+  name: 22 Get balance 500
+  type: http
+  seq: 22
+}
+
+get {
+  url: {{walletUrl}}/internal/wallets/{{batchUserId}}
+  body: none
+  auth: none
+}
+
+headers {
+  X-Internal-Token: {{process.env.INTERNAL_API_TOKEN}}
+}
+
+assert {
+  res.status: eq 200
+  res.body.balance: eq 500
+  res.body.displayId: isDefined
+  res.body.walletId: isDefined
+}
+
+docs {
+  B-04b GET /internal/wallets/{userId} ใช้โดย Counter (B-12) ดูยอดคงเหลือ
+}

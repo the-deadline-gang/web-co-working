@@ -1,0 +1,40 @@
+meta {
+  name: 29 Debits same key first item only
+  type: http
+  seq: 29
+}
+
+post {
+  url: {{walletUrl}}/internal/wallets/{{batchUserId}}/debits
+  body: json
+  auth: none
+}
+
+headers {
+  X-Internal-Token: {{process.env.INTERNAL_API_TOKEN}}
+  Content-Type: application/json
+  Idempotency-Key: {{batchKey}}
+}
+
+body:json {
+  {
+    "items": [
+      {
+        "amount": 20,
+        "type": "LOAN_FEE",
+        "refType": "LOAN",
+        "refId": 5,
+        "note": "ค่ายืม"
+      }
+    ]
+  }
+}
+
+assert {
+  res.status: eq 409
+  res.body.code: eq IDEMPOTENCY_CONFLICT
+}
+
+docs {
+  ครั้งแรกส่ง 2 รายการ ครั้งนี้ส่งแค่รายการแรกที่ตรงกัน ต้องไม่นับว่าเป็นคำขอเดียวกัน
+}

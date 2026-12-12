@@ -44,11 +44,11 @@ script:post-response {
     axios.post(url, { amount: 240, type: "BOOKING", refType: "BOOKING", refId: 100 + i }, {
       headers: { "X-Internal-Token": token, "Idempotency-Key": `race-${i}-${stamp}` },
       validateStatus: () => true
-    })
+    }).catch(e => e.response)      // Bruno บางโหมด (safe mode) ไม่รับ validateStatus แล้วโยน error ตอนได้ 422 จึงดึง response จาก error แทน
   );
   const results = await Promise.all(calls);
-  bru.setVar("raceOk", results.filter(r => r.status === 200).length);
-  bru.setVar("race422", results.filter(r => r.status === 422).length);
+  bru.setVar("raceOk", results.filter(r => r && r.status === 200).length);
+  bru.setVar("race422", results.filter(r => r && r.status === 422).length);
 }
 
 tests {

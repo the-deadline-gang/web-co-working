@@ -1,0 +1,36 @@
+meta {
+  name: 21 Batch seed 500
+  type: http
+  seq: 21
+}
+
+post {
+  url: {{walletUrl}}/internal/wallets/{{batchUserId}}/credit
+  body: json
+  auth: none
+}
+
+headers {
+  X-Internal-Token: {{process.env.INTERNAL_API_TOKEN}}
+  Content-Type: application/json
+  Idempotency-Key: {{batchSeedKey}}
+}
+
+body:json {
+  {
+    "amount": 500,
+    "type": "REFUND",
+    "refType": "BOOKING",
+    "refId": 1,
+    "note": "เติมยอดตั้งต้นสำหรับทดสอบ"
+  }
+}
+
+assert {
+  res.status: eq 200
+  res.body.balanceAfter: eq 500
+}
+
+script:pre-request {
+  bru.setVar("batchSeedKey", `seed-batch-${Date.now()}`);
+}
