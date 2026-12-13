@@ -41,6 +41,7 @@ import org.springframework.http.HttpStatus;
 import org.springframework.test.util.ReflectionTestUtils;
 
 import com.cosync.booking.client.IdentityClient;
+import com.cosync.booking.client.WalletClient;
 import com.cosync.booking.common.ApiException;
 import com.cosync.booking.common.IdentityUnavailableException;
 import com.cosync.booking.dto.booking.BookingPage;
@@ -82,6 +83,7 @@ class BookingServiceTest {
     @Mock BookingRepository bookingRepo;
     @Mock BookingParticipantRepository participantRepo;
     @Mock IdentityClient identityClient;
+    @Mock WalletClient walletClient;
 
     BookingService service;
 
@@ -91,7 +93,7 @@ class BookingServiceTest {
     @BeforeEach
     void setUp() throws Exception {
         service = new BookingService(resourceRepo, settingRepo, rateRepo, Clock.fixed(NOW, ZoneOffset.UTC),
-                bookingRepo, participantRepo, identityClient);
+                bookingRepo, participantRepo, identityClient, walletClient);
 
         room = withId(Resource.bookable(new Zone("B"), "B-ROOM-01", ServiceType.MEETING, 4, null, null), 6L);
         dayPass = withId(Resource.dayPass(new Zone("A"), "A-DAYPASS", 40, 40, null, null), 1L);

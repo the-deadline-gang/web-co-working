@@ -1,9 +1,11 @@
 package com.cosync.booking.service;
 
+import com.cosync.booking.client.WalletClient;
 import java.math.BigDecimal;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.LocalDate;
+import java.time.format.DateTimeFormatter;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
@@ -53,12 +55,13 @@ public class BookingService {
     private final Clock clock ;
     private final BookingParticipantRepository participantRepository;
     private final IdentityClient identityClient;
+    private final WalletClient walletClient;
     private static final Set<ServiceType> ROOM_TYPES = Set.of(ServiceType.MEETING, ServiceType.STUDIO, ServiceType.GAME);
 
 
     public BookingService(ResourceRepository resourceRepository,BookingSettingRepository bookingSettingRepository,
                           ServiceRateRepository serviceRateRepository, Clock clock, BookingRepository bookingRepository,
-                          BookingParticipantRepository participantRepository,IdentityClient identityClient){
+                          BookingParticipantRepository participantRepository,IdentityClient identityClient, WalletClient walletClient){
         this.resourceRepository = resourceRepository;
         this.bookingSettingRepository = bookingSettingRepository;
         this.serviceRateRepository = serviceRateRepository;
@@ -66,6 +69,7 @@ public class BookingService {
         this.bookingRepository = bookingRepository;
         this.participantRepository = participantRepository;
         this.identityClient = identityClient;
+        this.walletClient = walletClient; 
     }
     
     /**
@@ -267,6 +271,12 @@ public class BookingService {
     }
 
     /** หาแถวผู้ร่วมที่ "ยังอยู่" (leftAt เป็น null) ถ้าไม่มีแถวหรือออกไปแล้วจะได้ Optional ว่าง */
+    /**
+     * เอาไว้หาแถวผู้ร่วมที่ "ยังอยู่" (leftAt เป็น null) ถ้าไม่มีแถวหรือออกไปแล้วจะได้ Optional ว่าง
+     * @param bookingId id การจอง
+     * @param userId id ของผู้ร่วม
+     * @return ส่งกลับเป็น Optional ของ BookingParticipant ถ้าไม่มีแถวหรือออกไปแล้วจะได้ Optional ว่าง
+     */
     private Optional<BookingParticipant> findActiveParticipant(Long bookingId, Long userId) {
         return participantRepository.findById(new BookingParticipantId(bookingId, userId))
                 .filter(BookingParticipant::isActive);
@@ -275,6 +285,12 @@ public class BookingService {
     // ---------------------------------------------------------------- helper ของ invite
 
     /** ล็อกใบจอง แล้วเช็คว่าคนเรียกเป็นเจ้าของ: คนนอก = 404, ผู้ร่วม = 403 */
+    /**
+     * เอาไว้ล็อกใบจอง แล้วเช็คว่าคนที่เรียกใช้นั้นเป็นเจ้าของการจองนั้นไหม
+     * @param userId id ผู้ใช้
+     * @param bookingId id ของการจอง
+     * @return ส่งกลับแบบ Booking
+     */
     private Booking loadOwnedBookingForUpdate(Long userId, Long bookingId) {
         Booking booking = bookingRepository.findByIdForUpdate(bookingId)
                 .orElseThrow(BookingService::bookingNotFound);
@@ -292,12 +308,20 @@ public class BookingService {
         throw bookingNotFound();
     }
 
+    /**
+     * เอาไว้เช็คว่าการจองนั้นเป็นประเภทห้องหรือไม่ ถ้าไม่ใช่จะโยน ApiException
+     * @param booking การจองที่ต้องการเช็ค
+     */
     private static void requireRoom(Booking booking) {
         if (!ROOM_TYPES.contains(booking.getServiceType())) {
             throw new ApiException(HttpStatus.CONFLICT, "PARTICIPANTS_NOT_ALLOWED", "การจองประเภทนี้เชิญผู้ร่วมใช้ไม่ได้");
         }
     }
 
+    /**
+     * เอาไว้เช็คว่าการจองนั้นจ่ายเงินแล้วและยัง active อยู่ ถ้าไม่ใช่จะโยน ApiException
+     * @param booking การจองที่ต้องการเช็ค
+    */
     private static void requirePaidAndActive(Booking booking) {
         BookingStatus status = booking.getStatus();
         if (status == BookingStatus.PENDING_PAYMENT) {
@@ -309,7 +333,11 @@ public class BookingService {
         }
     }
 
-    /** ถึงเวลาเริ่มพอดีถือว่าเริ่มแล้ว ([startAt, endAt) รวมเวลาเริ่ม) */
+    /**
+     * เอาไว้เช็คว่าการจองนั้นยังไม่เริ่ม ถ้าเริ่มแล้วจะโยน ApiException
+     * @param booking การจองที่ต้องการเช็ค
+     * @param now เวลาปัจจุบัน
+     */
     private static void requireNotStarted(Booking booking, Instant now) {
         if (!now.isBefore(booking.getStartAt())) {
             throw new ApiException(HttpStatus.CONFLICT, "BOOKING_STARTED", "การจองเริ่มแล้ว ไม่สามารถเชิญผู้ร่วมใช้ได้");
@@ -317,9 +345,83 @@ public class BookingService {
     }
 
 
+    /**
+     * เอาไว้จ่ายเงินค่าจอง: กดซ้ำตอน CONFIRMED จะไม่เรียก wallet
+     * โดยการมีการเช็คเงื่อนไขต่่างๆ และ method นี้เป็นแบบ Transactional
+     * @param userId id ของ user ที่ต้องการจ่ายเงิน
+     * @param bookingId id ของ booking ที่ต้องการจ่ายเงิน
+     */
+    @Transactional(noRollbackFor = ApiException.class)   // ให้ EXPIRED ที่ตั้งตอนหมดเวลา commit จริง
+    public void pay(Long userId, Long bookingId) {
+        Instant now = clock.instant();
+
+        Booking booking = loadOwnedBookingForUpdate(userId, bookingId);   // 404 / 403
+
+        if (booking.getStatus() == BookingStatus.CONFIRMED) {
+            return;                                                        // จ่ายแล้ว คืนของเดิม
+        }
+        if (booking.getStatus() != BookingStatus.PENDING_PAYMENT) {
+            throw new ApiException(HttpStatus.CONFLICT, "INVALID_STATE", "สถานะการจองไม่ถูกต้อง");
+        }
+        if (!booking.getHoldUntil().isAfter(now)) {                        // holdUntil <= now
+            booking.expire();
+            throw new ApiException(HttpStatus.CONFLICT, "HOLD_EXPIRED", "หมดเวลาถือที่นั่งแล้ว");
+        }
+
+        if (booking.getPrice().signum() > 0) {                             // ราคา 0 ไม่ต้องเรียก wallet
+            walletClient.debit(userId, booking.getPrice(), bookingId, describe(booking));
+        }                                                                  // 422 / 503 โยนจากข้างใน
+
+        booking.confirm(now);                                              // CONFIRMED, paidAt, holdUntil=null
+    }
+
+   /**
+     * เอาไว้ต่อเวลา hold ได้ครั้งเดียว โดยจะมีการเช็คเงื่อนไขต่างๆ และ method นี้เป็นแบบ Transactional
+     * @param userId id ของ user ที่ต้องการต่อเวลา hold
+     * @param bookingId id ของ booking ที่ต้องการต่อเวลา hold
+     */
+    @Transactional(noRollbackFor = ApiException.class)
+    public void extendHold(Long userId, Long bookingId) {
+        Instant now = clock.instant();
+
+        Booking booking = loadOwnedBookingForUpdate(userId, bookingId);    // 404 / 403
+
+        if (booking.getStatus() != BookingStatus.PENDING_PAYMENT) {
+            throw new ApiException(HttpStatus.CONFLICT, "INVALID_STATE", "สถานะการจองไม่ถูกต้อง");
+        }
+        if (!booking.getHoldUntil().isAfter(now)) {
+            booking.expire();
+            throw new ApiException(HttpStatus.CONFLICT, "HOLD_EXPIRED", "หมดเวลาถือที่นั่งแล้ว");
+        }
+        if (booking.isHoldExtended()) {                                    
+            throw new ApiException(HttpStatus.CONFLICT, "HOLD_ALREADY_EXTENDED", "ต่อเวลาไปแล้ว");
+        }
+
+        booking.extendHold(settingMinutes());                            
+    }
+
+
                 
     // ---------- helper ----------
-    
+
+    /**
+     * เอาไว้สร้างข้อความบรรยายการจองสำหรับส่งไป wallet
+     * @param booking การจองที่ต้องการบรรยาย
+     * @return String ของข้อความบรรยาย
+     */
+    private String describe(Booking booking) {
+    DateTimeFormatter time = DateTimeFormatter.ofPattern("HH:mm").withZone(ThaiDateRange.TH);
+    return booking.getResource().getCode() + " "
+            + time.format(booking.getStartAt()) + "-" + time.format(booking.getEndAt());
+    }
+    /**
+     * เอาไว้ดึง setting ของ holdExtendMinutes จาก booking_setting
+     * @return int ของ holdExtendMinutes
+     */
+    private int settingMinutes() {
+        BookingSetting setting = bookingSettingRepository.findById(BookingSetting.SINGLETON_ID).orElseThrow();
+        return setting.getHoldExtendMinutes();
+    }
     /**
      * จะเอา id ของ user มาเช็คว่าเป็นเจ้าของ หรือเป็นผู้ร่วมที่ยังไม่ออกจาก booking นี้หรือไม่
      * @param userId id ของ user ที่ต้องการเช็ค

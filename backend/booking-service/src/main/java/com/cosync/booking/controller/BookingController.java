@@ -57,4 +57,18 @@ public class BookingController {
 
         return bookingService.myBookings(userId, scope, page, size);
     }
+
+    @PostMapping("/bookings/{bookingId}/pay")
+    @MemberOnly
+    public BookingResponse pay(@RequestHeader("X-User-Id") Long userId, @PathVariable Long bookingId) {
+        bookingService.pay(userId, bookingId);
+        return bookingService.get(userId, bookingId);
+    }
+
+    @PostMapping("/bookings/{bookingId}/extend-hold")
+    @MemberOnly
+    public BookingResponse extendHold(@RequestHeader("X-User-Id") Long userId, @PathVariable Long bookingId) {
+        bookingService.extendHold(userId, bookingId);
+        return bookingService.get(userId, bookingId);
+    }
 }

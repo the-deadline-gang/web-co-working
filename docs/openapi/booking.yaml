@@ -163,7 +163,17 @@ paths:
           content:
             application/json:
               schema: { $ref: '#/components/schemas/Error' }
+        '403':
+          description: ผู้ร่วมใช้ที่ไม่ใช่เจ้าของ (code = NOT_BOOKING_OWNER)
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
         '404': { $ref: '#/components/responses/NotFound' }
+        '503':
+          description: wallet-service ล่ม ตอบช้า หรือตอบผิดปกติ (code = WALLET_UNAVAILABLE) ใบจองยังเป็น PENDING_PAYMENT ยังไม่ถูกตัดเงิน ลองกดจ่ายใหม่ได้ (key เดิม ไม่ตัดซ้ำ) หรือ identity-service ล่มตอนดึงชื่อหลังจ่ายสำเร็จ (code = IDENTITY_UNAVAILABLE) กดจ่ายซ้ำจะได้ผลเดิม
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
 
   /bookings/{bookingId}/extend-hold:
     post:
@@ -182,6 +192,12 @@ paths:
           content:
             application/json:
               schema: { $ref: '#/components/schemas/Error' }
+        '403':
+          description: ผู้ร่วมใช้ที่ไม่ใช่เจ้าของ (code = NOT_BOOKING_OWNER)
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '404': { $ref: '#/components/responses/NotFound' }
 
   /bookings/{bookingId}/cancel-preview:
     get:

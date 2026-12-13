@@ -126,6 +126,10 @@ public class GlobalExceptionHandler {
         return respond(HttpStatus.CONFLICT,
                 ErrorResponse.of("CONFLICT", "ข้อมูลขัดกับข้อมูลที่มีอยู่"));
     }
+    @ExceptionHandler(WalletUnavailableException.class)
+    ResponseEntity<ErrorResponse> handleWalletUnavailable(WalletUnavailableException e) {
+        return respond(HttpStatus.SERVICE_UNAVAILABLE, ErrorResponse.of("WALLET_UNAVAILABLE", e.getMessage()));
+    }
 
     // ---------- 5xx: server ผิด ----------
     /** identity-service ล่ม / ตอบช้า / ตอบ 5xx (IdentityClient log สาเหตุไว้แล้ว) ผู้ใช้ลองใหม่ได้ */
