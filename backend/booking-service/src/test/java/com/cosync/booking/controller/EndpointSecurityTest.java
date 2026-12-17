@@ -93,7 +93,8 @@ class EndpointSecurityTest {
                 "/bookings", "/bookings/{bookingId}", "/me/bookings",
                 "/bookings/{bookingId}/participants", "/bookings/{bookingId}/participants/{userId}",
                 "/bookings/{bookingId}/leave",
-                "/bookings/{bookingId}/pay", "/bookings/{bookingId}/extend-hold")),
+                "/bookings/{bookingId}/pay", "/bookings/{bookingId}/extend-hold",
+                "/bookings/{bookingId}/cancel-preview", "/bookings/{bookingId}/cancel")),
                 "ไม่เห็นบาง endpoint: " + paths);
     }
 }

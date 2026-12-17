@@ -37,6 +37,7 @@ import com.cosync.booking.common.WalletUnavailableException;
 class WalletClientTest {
 
     private static final String URL = "http://wallet.test/internal/wallets/12/debit";
+    private static final String CREDIT_URL = "http://wallet.test/internal/wallets/12/credit";
     private static final String TOKEN = "test-internal-token";
     private static final String OK_BODY = """
             {"txnId": "T-1", "type": "BOOKING", "amount": 240.00, "balanceAfter": 760.00}
@@ -177,5 +178,70 @@ class WalletClientTest {
                 .isNotInstanceOf(WalletUnavailableException.class)
                 .extracting(e -> ((ApiException) e).getStatus())
                 .isNotEqualTo(HttpStatus.SERVICE_UNAVAILABLE);
+    }
+
+    // ---------------------------------------------------------------- credit (คืนเงินตอนยกเลิก)
+
+    private void credit() {
+        client.credit(12L, new BigDecimal("120.00"), 192L, "B-ROOM-01 14:00-16:00");
+    }
+
+    @Test
+    @DisplayName("TC-BKW-20 credit: wallet ตอบ 200 → ผ่าน · POST /credit · header ครบ (X-Internal-Token, Idempotency-Key = booking-192-refund)")
+    void credit_ok() {
+        server.expect(requestTo(CREDIT_URL)).andExpect(method(HttpMethod.POST))
+                .andExpect(header("X-Internal-Token", TOKEN))
+                .andExpect(header("Idempotency-Key", "booking-192-refund"))
+                .andRespond(withSuccess(OK_BODY, MediaType.APPLICATION_JSON));
+
+        assertThatCode(this::credit).doesNotThrowAnyException();
+        server.verify();
+    }
+
+    @Test
+    @DisplayName("TC-BKW-21 credit: body = amount · type=REFUND (ไม่ใช่ BOOKING) · refType=BOOKING · refId · note")
+    void credit_body() {
+        server.expect(requestTo(CREDIT_URL))
+                .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_JSON))
+                .andExpect(content().json("""
+                        {"amount": 120.00, "type": "REFUND", "refType": "BOOKING",
+                         "refId": 192, "note": "B-ROOM-01 14:00-16:00"}
+                        """))
+                .andRespond(withSuccess(OK_BODY, MediaType.APPLICATION_JSON));
+
+        credit();
+        server.verify();
+    }
+
+    @Test
+    @DisplayName("TC-BKW-22 credit: key ของคืนเงินไม่ซ้ำกับของจ่าย (booking-192-pay) และคงที่ทุกครั้งที่เรียกซ้ำ")
+    void credit_keyStableAndDifferentFromPay() {
+        server.expect(ExpectedCount.twice(), requestTo(CREDIT_URL))
+                .andExpect(header("Idempotency-Key", "booking-192-refund"))
+                .andRespond(withSuccess(OK_BODY, MediaType.APPLICATION_JSON));
+
+        credit();
+        credit();
+        server.verify();
+    }
+
+    @ParameterizedTest(name = "TC-BKW-23 credit: wallet ตอบ {0} → WalletUnavailableException (503)")
+    @ValueSource(ints = {400, 401, 404, 409, 422, 500, 503})
+    void credit_anyFailureIsUnavailable(int code) {
+        server.expect(requestTo(CREDIT_URL)).andRespond(withStatus(HttpStatusCode.valueOf(code))
+                .contentType(MediaType.APPLICATION_JSON)
+                .body("{\"code\": \"SOMETHING\", \"message\": \"x\"}"));
+
+        assertThatThrownBy(this::credit).isInstanceOf(WalletUnavailableException.class);
+    }
+
+    @Test
+    @DisplayName("TC-BKW-24 credit: ต่อ wallet ไม่ได้ / timeout → WalletUnavailableException")
+    void credit_connectionFailure() {
+        server.expect(requestTo(CREDIT_URL)).andRespond(request -> {
+            throw new IOException("timeout");
+        });
+
+        assertThatThrownBy(this::credit).isInstanceOf(WalletUnavailableException.class);
     }
 }

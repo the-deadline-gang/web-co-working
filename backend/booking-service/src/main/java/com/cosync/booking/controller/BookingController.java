@@ -13,6 +13,7 @@ import org.springframework.http.HttpStatus;
 
 import com.cosync.booking.dto.booking.BookingPage;
 import com.cosync.booking.dto.booking.BookingResponse;
+import com.cosync.booking.dto.booking.CancelPreviewResponse;
 import com.cosync.booking.dto.booking.CreateBookingRequest;
 import com.cosync.booking.security.MemberOnly;
 import com.cosync.booking.service.BookingService;
@@ -71,4 +72,19 @@ public class BookingController {
         bookingService.extendHold(userId, bookingId);
         return bookingService.get(userId, bookingId);
     }
+
+    @GetMapping("/bookings/{bookingId}/cancel-preview")
+    @MemberOnly
+    public CancelPreviewResponse cancelPreview(@RequestHeader("X-User-Id") Long userId, @PathVariable Long bookingId) {
+        return bookingService.previewCancel(userId, bookingId);
+    }
+
+    @PostMapping("/bookings/{bookingId}/cancel")
+    @MemberOnly
+    public BookingResponse cancel(@RequestHeader("X-User-Id") Long userId, @PathVariable Long bookingId) {
+        bookingService.cancel(userId, bookingId);      
+        return bookingService.get(userId, bookingId);  // อ่านใหม่ แล้วส่งกลับ
+    }
+    
+    
 }

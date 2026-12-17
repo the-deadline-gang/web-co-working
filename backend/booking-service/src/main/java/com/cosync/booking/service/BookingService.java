@@ -2,7 +2,9 @@ package com.cosync.booking.service;
 
 import com.cosync.booking.client.WalletClient;
 import java.math.BigDecimal;
+import java.math.RoundingMode;
 import java.time.Clock;
+import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.format.DateTimeFormatter;
@@ -26,6 +28,7 @@ import com.cosync.booking.common.ApiException;
 import com.cosync.booking.common.ThaiDateRange;
 import com.cosync.booking.dto.booking.BookingPage;
 import com.cosync.booking.dto.booking.BookingResponse;
+import com.cosync.booking.dto.booking.CancelPreviewResponse;
 import com.cosync.booking.dto.booking.CreateBookingRequest;
 import com.cosync.booking.dto.user.UserSummary;
 import com.cosync.booking.entity.Booking;
@@ -43,6 +46,7 @@ import com.cosync.booking.repository.ResourceRepository;
 import com.cosync.booking.repository.ServiceRateRepository;
 import com.cosync.booking.rule.BookingRules;
 import com.cosync.booking.rule.PriceCalculator;
+import com.cosync.booking.rule.RefundPolicy;
 import com.cosync.booking.rule.SlotViolation;
 
 @Service 
@@ -270,20 +274,7 @@ public class BookingService {
         participant.leave(clock.instant());
     }
 
-    /** หาแถวผู้ร่วมที่ "ยังอยู่" (leftAt เป็น null) ถ้าไม่มีแถวหรือออกไปแล้วจะได้ Optional ว่าง */
-    /**
-     * เอาไว้หาแถวผู้ร่วมที่ "ยังอยู่" (leftAt เป็น null) ถ้าไม่มีแถวหรือออกไปแล้วจะได้ Optional ว่าง
-     * @param bookingId id การจอง
-     * @param userId id ของผู้ร่วม
-     * @return ส่งกลับเป็น Optional ของ BookingParticipant ถ้าไม่มีแถวหรือออกไปแล้วจะได้ Optional ว่าง
-     */
-    private Optional<BookingParticipant> findActiveParticipant(Long bookingId, Long userId) {
-        return participantRepository.findById(new BookingParticipantId(bookingId, userId))
-                .filter(BookingParticipant::isActive);
-    }
-
-    // ---------------------------------------------------------------- helper ของ invite
-
+   
     /** ล็อกใบจอง แล้วเช็คว่าคนเรียกเป็นเจ้าของ: คนนอก = 404, ผู้ร่วม = 403 */
     /**
      * เอาไว้ล็อกใบจอง แล้วเช็คว่าคนที่เรียกใช้นั้นเป็นเจ้าของการจองนั้นไหม
@@ -308,42 +299,7 @@ public class BookingService {
         throw bookingNotFound();
     }
 
-    /**
-     * เอาไว้เช็คว่าการจองนั้นเป็นประเภทห้องหรือไม่ ถ้าไม่ใช่จะโยน ApiException
-     * @param booking การจองที่ต้องการเช็ค
-     */
-    private static void requireRoom(Booking booking) {
-        if (!ROOM_TYPES.contains(booking.getServiceType())) {
-            throw new ApiException(HttpStatus.CONFLICT, "PARTICIPANTS_NOT_ALLOWED", "การจองประเภทนี้เชิญผู้ร่วมใช้ไม่ได้");
-        }
-    }
-
-    /**
-     * เอาไว้เช็คว่าการจองนั้นจ่ายเงินแล้วและยัง active อยู่ ถ้าไม่ใช่จะโยน ApiException
-     * @param booking การจองที่ต้องการเช็ค
-    */
-    private static void requirePaidAndActive(Booking booking) {
-        BookingStatus status = booking.getStatus();
-        if (status == BookingStatus.PENDING_PAYMENT) {
-            throw new ApiException(HttpStatus.CONFLICT, "BOOKING_NOT_PAID", "กรุณาชำระเงินให้เสร็จก่อนเชิญผู้ร่วมใช้");
-        }
-        // CHECKED_IN ปล่อยผ่านตรงนี้ เพราะจะไปติด BOOKING_STARTED ในขั้นถัดไปอยู่แล้ว
-        if (status != BookingStatus.CONFIRMED && status != BookingStatus.CHECKED_IN) {
-            throw new ApiException(HttpStatus.CONFLICT, "INVALID_STATE", "การจองนี้ไม่สามารถเชิญผู้ร่วมใช้ได้");
-        }
-    }
-
-    /**
-     * เอาไว้เช็คว่าการจองนั้นยังไม่เริ่ม ถ้าเริ่มแล้วจะโยน ApiException
-     * @param booking การจองที่ต้องการเช็ค
-     * @param now เวลาปัจจุบัน
-     */
-    private static void requireNotStarted(Booking booking, Instant now) {
-        if (!now.isBefore(booking.getStartAt())) {
-            throw new ApiException(HttpStatus.CONFLICT, "BOOKING_STARTED", "การจองเริ่มแล้ว ไม่สามารถเชิญผู้ร่วมใช้ได้");
-        }
-    }
-
+   
 
     /**
      * เอาไว้จ่ายเงินค่าจอง: กดซ้ำตอน CONFIRMED จะไม่เรียก wallet
@@ -400,9 +356,150 @@ public class BookingService {
         booking.extendHold(settingMinutes());                            
     }
 
+    /**
+     * เอาไว้ preview การยกเลิกการจอง โดยจะมีการเช็คเงื่อนไขต่างๆ และ method นี้เป็นแบบ Transactional
+     * @param userId id ของ user ที่ต้องการ preview การยกเลิกการจอง
+     * @param bookingId id ของ booking ที่ต้องการ preview การยกเลิกการจอง
+     */
+    @Transactional(readOnly = true)
+    public CancelPreviewResponse previewCancel(Long userId, Long bookingId) {
+        Instant now = clock.instant();
+        Booking booking = loadOwnedBooking(userId, bookingId);
+        requireCancellable(booking, now);
+        return quote(booking, now);
+    }
+
+
+    /**
+     * เอาไว้ยกเลิกการจอง โดยจะมีการเช็คเงื่อนไขต่างๆ และ method นี้เป็นแบบ Transactional
+     * @param userId id ของ user ที่ต้องการยกเลิกการจอง
+     * @param bookingId id ของ booking ที่ต้องการยกเลิกการจอง
+     */
+    @Transactional
+    public void cancel(Long userId , Long bookingId){
+        Instant now = clock.instant();
+        Booking booking = loadOwnedBookingForUpdate(userId, bookingId);
+        requireCancellable(booking, now);
+        CancelPreviewResponse  quote = quote(booking, now);  // คำนวณค่าคืนเงินและเปอร์เซ็นต์คืนเงิน
+        if(quote.refundAmount().signum() > 0){
+            walletClient.credit(userId, quote.refundAmount(), bookingId, describe(booking));    
+        }
+        booking.cancel(now, quote.refundAmount());
+    }
 
                 
     // ---------- helper ----------
+
+
+    /** หาแถวผู้ร่วมที่ "ยังอยู่" (leftAt เป็น null) ถ้าไม่มีแถวหรือออกไปแล้วจะได้ Optional ว่าง */
+    /**
+     * เอาไว้หาแถวผู้ร่วมที่ "ยังอยู่" (leftAt เป็น null) ถ้าไม่มีแถวหรือออกไปแล้วจะได้ Optional ว่าง
+     * @param bookingId id การจอง
+     * @param userId id ของผู้ร่วม
+     * @return ส่งกลับเป็น Optional ของ BookingParticipant ถ้าไม่มีแถวหรือออกไปแล้วจะได้ Optional ว่าง
+     */
+    private Optional<BookingParticipant> findActiveParticipant(Long bookingId, Long userId) {
+        return participantRepository.findById(new BookingParticipantId(bookingId, userId))
+                .filter(BookingParticipant::isActive);
+    }
+
+
+
+    /**
+     * เอาไว้เช็คว่าการจองนั้นยังไม่เริ่ม ถ้าเริ่มแล้วจะโยน ApiException
+     * @param booking การจองที่ต้องการเช็ค
+     * @param now เวลาปัจจุบัน
+     */
+    private static void requireNotStarted(Booking booking, Instant now) {
+        if (!now.isBefore(booking.getStartAt())) {
+            throw new ApiException(HttpStatus.CONFLICT, "BOOKING_STARTED", "การจองเริ่มแล้ว ไม่สามารถเชิญผู้ร่วมใช้ได้");
+        }
+    }
+
+
+
+     /**
+     * เอาไว้เช็คว่าการจองนั้นเป็นประเภทห้องหรือไม่ ถ้าไม่ใช่จะโยน ApiException
+     * @param booking การจองที่ต้องการเช็ค
+     */
+     private static void requireRoom(Booking booking) {
+        if (!ROOM_TYPES.contains(booking.getServiceType())) {
+            throw new ApiException(HttpStatus.CONFLICT, "PARTICIPANTS_NOT_ALLOWED", "การจองประเภทนี้เชิญผู้ร่วมใช้ไม่ได้");
+        }
+    }
+
+    /**
+     * เอาไว้เช็คว่าการจองนั้นจ่ายเงินแล้วและยัง active อยู่ ถ้าไม่ใช่จะโยน ApiException
+     * @param booking การจองที่ต้องการเช็ค
+    */
+    private static void requirePaidAndActive(Booking booking) {
+        BookingStatus status = booking.getStatus();
+        if (status == BookingStatus.PENDING_PAYMENT) {
+            throw new ApiException(HttpStatus.CONFLICT, "BOOKING_NOT_PAID", "กรุณาชำระเงินให้เสร็จก่อนเชิญผู้ร่วมใช้");
+        }
+        // CHECKED_IN ปล่อยผ่านตรงนี้ เพราะจะไปติด BOOKING_STARTED ในขั้นถัดไปอยู่แล้ว
+        if (status != BookingStatus.CONFIRMED && status != BookingStatus.CHECKED_IN) {
+            throw new ApiException(HttpStatus.CONFLICT, "INVALID_STATE", "การจองนี้ไม่สามารถเชิญผู้ร่วมใช้ได้");
+        }
+    }
+
+
+    /**
+     * เอาไว้คำนวณค่าคืนเงินและเปอร์เซ็นต์คืนเงิน โดยจะมีการเช็คเงื่อนไขต่างๆ 
+     * @param booking การจองที่ต้องการคำนวณ
+     * @param now เวลาปัจจุบัน
+     * @return ส่งกลับเป็น CancelPreviewResponse ที่มีข้อมูลของค่าคืนเงินและเปอร์เซ็นต์คืนเงิน
+     */
+    private CancelPreviewResponse quote(Booking booking, Instant now) {
+        BookingSetting setting = bookingSettingRepository.findById(BookingSetting.SINGLETON_ID).orElseThrow();
+        Duration beforeStart = Duration.between(now, booking.getStartAt());
+    
+        int pct = RefundPolicy.percentFor(beforeStart,setting.getCancelFullRefundHours(), setting.getCancelHalfRefundHours());
+        BigDecimal amount = RefundPolicy.refundAmount(booking.getPrice(), pct);
+        BigDecimal hours = BigDecimal.valueOf(beforeStart.toSeconds())
+                .divide(BigDecimal.valueOf(3600), 2, RoundingMode.DOWN);
+    
+        return new CancelPreviewResponse(hours, pct, amount);
+    }
+
+    
+
+    /**
+     * เอาไว้ดึง Booking ที่มี bookingId และ userId ที่ส่งมา โดยจะเช็คว่า userId เป็นเจ้าของ หรือเป็นผู้ร่วมที่ยังไม่ออกจาก booking นี้หรือไม่
+     * @param userId id ของ user ที่ต้องการเช็ค
+     * @param bookingId id ของ booking ที่ต้องการเช็ค
+     * @return ส่งกลับเป็น Booking ที่มีข้อมูลของ booking นั้น
+     */
+    private Booking loadOwnedBooking(Long userId, Long bookingId) {
+        Booking booking = bookingRepository.findById(bookingId)
+                .orElseThrow(BookingService::bookingNotFound);
+
+        if (booking.getUserId().equals(userId)) {
+            return booking;
+        }
+        boolean isParticipant = participantRepository
+                .findById(new BookingParticipantId(bookingId, userId))
+                .filter(BookingParticipant::isActive)
+                .isPresent();
+        if (isParticipant) {
+            throw new ApiException(HttpStatus.FORBIDDEN, "NOT_BOOKING_OWNER", "เฉพาะเจ้าของการจองเท่านั้นที่ทำรายการนี้ได้");
+        }
+        throw bookingNotFound();
+    }
+
+
+    /**
+     * เอาไว้เช็คว่าการจองนั้นสามารถยกเลิกได้หรือไม่ ถ้าไม่สามารถยกเลิกได้จะโยน ApiException
+     * @param booking การจองที่ต้องการเช็ค
+     */
+    private void requireCancellable(Booking booking, Instant now) {
+          if (booking.getStatus() != BookingStatus.CONFIRMED) {
+            throw new ApiException(HttpStatus.CONFLICT, "NOT_CANCELLABLE", "สถานะการจองไม่ถูกต้อง");
+        }
+         if (!now.isBefore(booking.getStartAt())) {
+            throw new ApiException(HttpStatus.CONFLICT, "NOT_CANCELLABLE", "การจองเริ่มแล้ว ไม่สามารถยกเลิกได้");
+        }
+    }
 
     /**
      * เอาไว้สร้างข้อความบรรยายการจองสำหรับส่งไป wallet
