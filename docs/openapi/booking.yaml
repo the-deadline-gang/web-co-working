@@ -221,6 +221,7 @@ paths:
           content:
             application/json:
               schema: { $ref: '#/components/schemas/Error' }
+        '404': { $ref: '#/components/responses/NotFound' }
 
   /bookings/{bookingId}/cancel:
     post:
@@ -241,6 +242,12 @@ paths:
               schema: { $ref: '#/components/schemas/Error' }
         '403':
           description: code = NOT_BOOKING_OWNER
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '503':
+          description: wallet-service คืนเงินไม่สำเร็จ (code = WALLET_UNAVAILABLE) ใบจองยังเป็น CONFIRMED ลองกดยกเลิกใหม่ได้ (key เดิม ไม่คืนเงินซ้ำ) หรือ identity-service ล่มตอนดึงชื่อหลังยกเลิกสำเร็จ (code = IDENTITY_UNAVAILABLE) ให้โหลดใบจองใหม่ ถ้ากดซ้ำจะได้ 409 NOT_CANCELLABLE
           content:
             application/json:
               schema: { $ref: '#/components/schemas/Error' }
